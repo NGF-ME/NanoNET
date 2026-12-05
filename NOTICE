@@ -1,0 +1,17 @@
+NanoNET
+Copyright 2026 The NanoNET Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Exceptions:
+  service/src/net/bnep_lwip.c and service/src/net/bnep_lwip.h are
+  Copyright (C) 2017-2019 BlueKitchen GmbH and remain under the btstack
+  license (non-commercial use only); they are not covered by Apache-2.0.
+
+This product links third-party software under its own licenses, listed with
+their full texts in THIRD_PARTY_LICENSES.md. Notably, the binaries contain
+btstack (Copyright (C) 2009 BlueKitchen GmbH), whose license permits use and
+redistribution for non-commercial purposes only.
+
+This project is not affiliated with or endorsed by Apple Inc.
+iPod is a trademark of Apple Inc.

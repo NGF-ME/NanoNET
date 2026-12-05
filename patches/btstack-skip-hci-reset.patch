@@ -1,0 +1,19 @@
+diff --git a/src/hci.c b/src/hci.c
+index aa484ea..0bcb3a7 100644
+--- a/src/hci.c
++++ b/src/hci.c
+@@ -2017,6 +2017,14 @@ static void hci_initializing_run(void){
+     switch (hci_stack->substate){
+         case HCI_INIT_SEND_RESET:
+             hci_state_reset();
++#ifdef NANO7_SKIP_HCI_RESET
++            // nano7: HCI_Reset on the OS-initialised BCM2076 raises a Hardware
++            // Error and the chip falls back to its boot UART rate. Take the
++            // controller as configured and continue with the read sequence.
++            hci_stack->substate = HCI_INIT_W4_SEND_READ_LOCAL_VERSION_INFORMATION;
++            hci_send_cmd(&hci_read_local_version_information);
++            break;
++#endif
+ 
+ #ifndef HAVE_HOST_CONTROLLER_API
+             // prepare reset if command complete not received in 100ms

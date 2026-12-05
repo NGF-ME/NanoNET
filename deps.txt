@@ -1,0 +1,7 @@
+# name      url                                         commit                                    patch (optional, relative to this file)
+NanoApps    https://github.com/nfzerox/NanoApps.git     5fbc6220047ebbeb2c7f144fdd36b9128c190587
+btstack     https://github.com/bluekitchen/btstack.git  80847419689c627717684551d3dde0e8c47299cf  patches/btstack-skip-hci-reset.patch
+lwip        https://github.com/lwip-tcpip/lwip.git      af676ca4fc19cdd4f2950a0ec3c8c2828ee7ef75
+mbedtls     https://github.com/Mbed-TLS/mbedtls.git     107ea89daaefb9867ea9121002fbbdf926780e98
+tlsf        https://github.com/mattconte/tlsf.git       deff9ab509341f264addbd3c8ada533678591905
+printf      https://github.com/eyalroz/printf.git       22318ed6bd87b0d597b4a4868d5b00daf66540fd
