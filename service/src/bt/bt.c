@@ -60,7 +60,7 @@ static const btstack_tlv_t *s_tlv;
 static void *s_tlv_ctx;
 static bd_addr_t s_target;
 static uint16_t s_bnep_psm;
-static int s_want_connect, s_auto;
+static int s_want_connect, s_auto, s_want_scan;
 static btstack_timer_source_t s_tick;
 static bool s_dns_test_done;
 static bool s_link_up;          /* counted in s_status.link_gen */
@@ -262,6 +262,20 @@ static void tick(btstack_timer_source_t *ts)
 
 /* ---- events ---- */
 
+static volatile uint32_t s_scan_secs;
+
+static void start_scan(void)
+{
+    nano_mutex_lock(&s_lock);
+    s_ndevs = 0;
+    nano_mutex_unlock(&s_lock);
+    uint32_t t = s_scan_secs * 100u / 128u;
+    if (t < 1) t = 1;
+    if (t > 48) t = 48;
+    set_state(NN_BT_INQUIRY, "Scanning...");
+    gap_inquiry_start((uint8_t)t);
+}
+
 static void packet_handler(uint8_t type, uint16_t ch, uint8_t *packet, uint16_t size)
 {
     (void)ch; (void)size;
@@ -283,6 +297,7 @@ static void packet_handler(uint8_t type, uint16_t ch, uint8_t *packet, uint16_t 
                 if (s_auto && n == 6) { s_auto = 0; start_connect(); }
             }
             if (s_want_connect) start_connect();
+            else if (s_want_scan) { s_want_scan = 0; start_scan(); }
         } else if (st == HCI_STATE_OFF) {
             s_powered = 0;
             if (!s_user_off && s_restarts < 3) {
@@ -374,8 +389,7 @@ static void *net_thread(void *arg)
 {
     (void)arg;
     nano_log("bt: net thread up (prio %d)", nano_task_priority());
-    btstack_memory_init();
-    btstack_run_loop_init(btstack_run_loop_nano_get_instance());
+    /* btstack_memory_init() and btstack_run_loop_init() already ran in api_start() */
     hci_dump_init(hci_dump_nano_instance());
     hci_init(hci_transport_nano_instance(), NULL);
 
@@ -416,7 +430,6 @@ static void *net_thread(void *arg)
 
 enum { CMD_ON, CMD_OFF, CMD_SCAN, CMD_CONNECT, CMD_DISCONNECT, CMD_FORGET, CMD_COUNT };
 static btstack_context_callback_registration_t s_cmd[CMD_COUNT];
-static volatile uint32_t s_scan_secs;
 static bd_addr_t s_cmd_addr;
 
 static void do_cmd(void *ctx)
@@ -433,18 +446,10 @@ static void do_cmd(void *ctx)
         hci_disconnect_all();
         hci_power_control(HCI_POWER_OFF);
         break;
-    case CMD_SCAN: {
-        if (!s_powered) break;
-        nano_mutex_lock(&s_lock);
-        s_ndevs = 0;
-        nano_mutex_unlock(&s_lock);
-        uint32_t t = s_scan_secs * 100u / 128u;
-        if (t < 1) t = 1;
-        if (t > 48) t = 48;
-        set_state(NN_BT_INQUIRY, "Scanning...");
-        gap_inquiry_start((uint8_t)t);
+    case CMD_SCAN:
+        if (s_powered) start_scan();
+        else s_want_scan = 1;            /* run it once the controller is up */
         break;
-    }
     case CMD_CONNECT:
         gap_inquiry_stop();
         memcpy(s_target, s_cmd_addr, 6);
@@ -475,6 +480,15 @@ static int api_start(void)
     }
     hci_nano_attach();
     set_state(NN_BT_STARTING, "Waiting for the iPod Bluetooth stack to settle");
+    /* Set up the run loop here, not in the net thread: that thread runs below the
+       UI task's priority, so a bt_scan()/bt_connect() right after bt_start() would
+       otherwise post to a run loop that does not exist yet. */
+    static bool rl_ready;
+    if (!rl_ready) {
+        btstack_memory_init();
+        btstack_run_loop_init(btstack_run_loop_nano_get_instance());
+        rl_ready = true;
+    }
     s_thread_running = 1;
     if (nano_thread_create_prio(net_thread, NULL, 48 * 1024, NANO_PRIO_STREAM) != 0) {
         s_thread_running = 0;
@@ -513,7 +527,13 @@ static int api_devices(nn_bt_device_t *out, int max)
 static int api_connect(const uint8_t addr[6])
 {
     memcpy(s_cmd_addr, addr, 6);
-    if (!s_thread_running) { memcpy(s_target, addr, 6); s_want_connect = 1; return api_start(); }
+    if (!s_thread_running) {
+        memcpy(s_target, addr, 6);
+        s_want_connect = 1;
+        int r = api_start();
+        if (r) s_want_connect = 0;        /* do not connect later, out of the blue */
+        return r;
+    }
     post(CMD_CONNECT);
     return 0;
 }
@@ -525,7 +545,9 @@ static void api_confirm(bool ok) { (void)ok; }
 static int api_auto(void)
 {
     s_auto = 1;
-    return api_start();
+    int r = api_start();
+    if (r) s_auto = 0;
+    return r;
 }
 
 void bt_fill_api(nanonet_api_t *a)
