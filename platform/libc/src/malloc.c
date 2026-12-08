@@ -24,6 +24,7 @@
 
 static tlsf_t s_tlsf;
 static void *s_pools[MAX_POOLS];
+static uint32_t s_pool_bytes[MAX_POOLS];
 static int s_npools;
 static nano_mutex_t s_lock;
 static volatile uint32_t s_lock_state;   /* 0 none, 1 initialising, 2 ready */
@@ -72,6 +73,7 @@ static int add_pool(uint32_t bytes)
         nano_os_free(mem);
         return 0;
     }
+    s_pool_bytes[s_npools] = bytes;
     s_pools[s_npools++] = mem;
     return 1;
 }
@@ -152,6 +154,37 @@ void nano_malloc_stats(unsigned long *used, unsigned long *peak, int *pools)
     if (used) *used = s_used;
     if (peak) *peak = s_peak;
     if (pools) *pools = s_npools;
+}
+
+static void count_used(void *ptr, size_t size, int used, void *user)
+{
+    (void)ptr; (void)size;
+    if (used) ++*(int *)user;
+}
+
+/* Give the pools that hold no allocation back to the OS (not the first one,
+   which holds the allocator itself); returns the bytes given back. For an
+   app that needs a lot of memory for a while and then leaves the OS room. */
+unsigned long nano_malloc_trim(void)
+{
+    unsigned long freed = 0;
+    if (s_lock_state != 2 || s_fixed) return 0;
+    nano_mutex_lock(&s_lock);
+    for (int i = s_npools - 1; i >= 1; i--) {
+        int used = 0;
+        tlsf_walk_pool(s_pools[i], count_used, &used);
+        if (used) continue;
+        tlsf_remove_pool(s_tlsf, s_pools[i]);
+        nano_os_free(s_pools[i]);
+        freed += s_pool_bytes[i];
+        for (int k = i; k < s_npools - 1; k++) {
+            s_pools[k] = s_pools[k + 1];
+            s_pool_bytes[k] = s_pool_bytes[k + 1];
+        }
+        s_npools--;
+    }
+    nano_mutex_unlock(&s_lock);
+    return freed;
 }
 
 /* Return every pool to the OS. Only valid when nothing allocated is in use. */

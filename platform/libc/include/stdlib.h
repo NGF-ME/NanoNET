@@ -36,6 +36,7 @@ char  *getenv(const char *name);
 int   nano_malloc_init_pool(void *mem, unsigned long bytes);
 void  nano_malloc_stats(unsigned long *used, unsigned long *peak, int *pools);
 void  nano_malloc_release_all(void);
+unsigned long nano_malloc_trim(void);   /* free pools back to the OS; bytes returned */
 #ifdef __cplusplus
 }
 #endif
