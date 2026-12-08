@@ -171,7 +171,8 @@ static void request_next_name(void)
             return;
         }
     }
-    set_state(NN_BT_READY, "Scan finished, %d device(s)", s_ndevs);
+    /* a connect may have started meanwhile: do not overwrite its state */
+    if (s_status.state == NN_BT_INQUIRY) set_state(NN_BT_READY, "Scan finished, %d device(s)", s_ndevs);
 }
 
 static void on_inquiry_result(uint8_t *packet)
@@ -292,12 +293,13 @@ static void packet_handler(uint8_t type, uint16_t ch, uint8_t *packet, uint16_t 
             s_powered = 1;
             hci_send_cmd(&hci_set_event_filter_clear, 0);
             set_state(NN_BT_READY, "Ready (%s)", bd_addr_to_str(a));
+            bool connecting = false;
             if (s_tlv) {
                 int n = s_tlv->get_tag(s_tlv_ctx, TAG_LAST_PEER, s_target, 6);
-                if (s_auto && n == 6) { s_auto = 0; start_connect(); }
+                if (s_auto && n == 6) { s_auto = 0; start_connect(); connecting = true; }
             }
-            if (s_want_connect) start_connect();
-            else if (s_want_scan) { s_want_scan = 0; start_scan(); }
+            if (s_want_connect) { start_connect(); connecting = true; }
+            if (s_want_scan) { s_want_scan = 0; if (!connecting) start_scan(); }   /* a connect wins */
         } else if (st == HCI_STATE_OFF) {
             s_powered = 0;
             if (!s_user_off && s_restarts < 3) {
